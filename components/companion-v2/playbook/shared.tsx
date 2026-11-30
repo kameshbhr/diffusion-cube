@@ -109,7 +109,7 @@ export function JobChip({ job, onOpen }: { job: JobRow; onOpen: (code: string) =
   );
 }
 
-/** Owners with PMU in bold; the first `limit` and "+N" when shortened. */
+/** Owners; the first `limit` and "+N" when shortened. */
 export function OwnersText({ owners, limit }: { owners: string[]; limit?: number }) {
   if (!owners.length) return <span className="italic">{NS}</span>;
   const shown = limit ? owners.slice(0, limit) : owners;
@@ -118,7 +118,7 @@ export function OwnersText({ owners, limit }: { owners: string[]; limit?: number
       {shown.map((o, i) => (
         <span key={o}>
           {i > 0 && ', '}
-          {o === 'PMU' ? <strong className="font-semibold text-pb-ink">PMU</strong> : o}
+          {o}
         </span>
       ))}
       {limit && owners.length > limit ? ` +${owners.length - limit}` : ''}

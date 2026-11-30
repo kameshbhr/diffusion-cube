@@ -107,8 +107,8 @@ export function renderPlaybook(playbook: PlaybookRow, jobs: JobRow[]): string {
   for (const r of rules) L.push(`- ${r.rule}${r.why ? ` Why: ${r.why}` : ''}`);
   L.push('');
 
-  // Who owns what, at a glance: complete lists per owner, so "what does the
-  // PMU own?" is answered by lookup instead of recall.
+  // Who owns what, at a glance: complete lists per owner, so "what does
+  // this role own?" is answered by lookup instead of recall.
   const owners = [...new Set(jobs.flatMap((j) => j.body?.owners ?? []))].sort();
   if (owners.length) {
     L.push('## Jobs by owner (complete lists, in sequence order)', '');

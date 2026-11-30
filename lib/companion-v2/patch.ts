@@ -263,7 +263,7 @@ function applyOne(s: Snapshot, op: PatchOp, removedInPatch: Set<string>): void {
         stages: op.value.stages ?? [],
         work_area: op.value.work_area ?? '',
         job_type: op.value.job_type ?? '',
-        body: { tracked_by: ['PMU'], owners: [], ...body },
+        body: { tracked_by: [], owners: [], ...body },
       });
       return;
     }

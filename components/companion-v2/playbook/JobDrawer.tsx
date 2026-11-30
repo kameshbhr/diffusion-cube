@@ -4,8 +4,6 @@ import { useEffect, useRef } from 'react';
 import type { JobRow } from '@/lib/companion-v2/types';
 import { EditButton, MATURITY_FLAG, NS, NoOwnerFlag, OwnersText, typeColor } from './shared';
 
-// Checklist items PMU does itself (as in the prototype's isPmuOwner).
-const PMU_OWNER = /PxD|PMU|Nodal Officer['’]s team/i;
 
 function Sec({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -119,13 +117,10 @@ export default function JobDrawer({ job, onClose, onEdit }: { job: JobRow; onClo
 
           {!!b.tasks?.length && (
             <Sec title="Checklist items">
-              <p className="mb-1 text-[13px] text-pb-muted">From the DC meeting checklist, with the owner and timing given there.</p>
+              <p className="mb-1 text-[13px] text-pb-muted">Each item with its owner and timing, as the playbook gives them.</p>
               <ul>
                 {b.tasks.map((t, i) => (
                   <li key={i} className="border-t border-pb-line-soft py-2 first:border-t-0">
-                    {PMU_OWNER.test(t.owner) && (
-                      <span className="mr-1 inline-block rounded-full bg-pb-accent-soft px-[7px] py-px text-[11px] text-pb-accent">PMU</span>
-                    )}
                     {t.text}
                     <small className="mt-0.5 block text-[12.5px] text-pb-muted">
                       {t.owner} · {[t.stage, t.timing].filter(Boolean).join(', ') || 'Timing not stated'}

@@ -133,11 +133,11 @@ function JobFields({ d, set }: { d: JobDraft; set: (p: Partial<JobDraft>) => voi
       <TasksEditor value={d.tasks} onChange={(v) => set({ tasks: v })} />
       <NamesField
         label="Who owns"
-        hint="Comma separated. Put PMU first where PMU owns it. Leave empty if the checklist names no owner (the job is then flagged)."
+        hint="Comma separated. Leave empty if no owner is named (the job is then flagged)."
         value={d.owners}
         onChange={(v) => set({ owners: v })}
       />
-      <NamesField label="Who tracks" hint="Comma separated. PMU tracks every job." value={d.tracked_by} onChange={(v) => set({ tracked_by: v })} />
+      <NamesField label="Who tracks" hint="Comma separated: the roles that follow the job." value={d.tracked_by} onChange={(v) => set({ tracked_by: v })} />
       <TextArea label="Note on who owns (shown with the Owns / Tracks tag)" value={d.owner_note} onChange={(v) => set({ owner_note: v })} rows={2} />
       <div className="grid gap-3 sm:grid-cols-2">
         {(['owns', 'does', 'reviews', 'enables'] as const).map((k) => (
@@ -228,7 +228,7 @@ export function NewJobForm({ base, onReview, onCancel }: FormProps) {
   const [stages, setStages] = useState<string[]>(fw?.stages[0] ? [fw.stages[0].name] : []);
   const [step, setStep] = useState<number>(-1);
   const [d, setD] = useState<JobDraft>(() =>
-    draftOf({ job_code: '', name: '', position: null, stages: [], work_area: '', job_type: '', body: { tracked_by: ['PMU'] } })
+    draftOf({ job_code: '', name: '', position: null, stages: [], work_area: '', job_type: '', body: {} })
   );
   const set = (p: Partial<JobDraft>) => setD((prev) => ({ ...prev, ...p }));
   const codeTaken = base.jobs.some((j) => j.job_code === code.trim());

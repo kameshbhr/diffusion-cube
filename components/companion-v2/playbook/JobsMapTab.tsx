@@ -53,7 +53,6 @@ export default function JobsMapTab({
 }) {
   const [types, setTypes] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
-  const [pmuOnly, setPmuOnly] = useState(false);
 
   const stages = framework?.stages ?? [];
   const areas = framework?.areas ?? [];
@@ -63,7 +62,6 @@ export default function JobsMapTab({
   const query = q.trim().toLowerCase();
   const matches = (j: JobRow) => {
     if (types.size && !types.has(j.job_type)) return false;
-    if (pmuOnly && !(j.body.owners ?? []).includes('PMU')) return false;
     if (query && !`${j.job_code} ${j.name} ${j.body.intended_result ?? ''}`.toLowerCase().includes(query)) return false;
     return true;
   };
@@ -105,16 +103,6 @@ export default function JobsMapTab({
             );
           })}
         </div>
-        <button
-          type="button"
-          aria-pressed={pmuOnly}
-          onClick={() => setPmuOnly((v) => !v)}
-          className={`rounded-full border px-2.5 py-1 text-[13px] ${
-            pmuOnly ? 'border-pb-accent bg-pb-accent-soft' : 'border-pb-line bg-pb-surface'
-          }`}
-        >
-          PMU owns
-        </button>
         {onAddJob && (
           <span className="ml-auto">
             <EditButton label="Add a job" onClick={onAddJob} />
@@ -126,8 +114,7 @@ export default function JobsMapTab({
         <span>Solid tile: where the job starts</span>
         <span>Dashed tile: the job continues in this stage</span>
         <span>↻ the job recurs across build rounds</span>
-        <span>Who owns: the roles that own the job’s checklist items, with PMU in bold. Who tracks: PMU tracks every job.</span>
-        <span>“PMU owns” shows only the jobs where PMU is an owner. The Nodal Officer is a separate role from PMU.</span>
+        <span>Who owns: the roles that own the job. Who tracks: the roles that follow it.</span>
       </p>
 
       <div className="overflow-x-auto rounded-lg border border-pb-line bg-pb-surface">

@@ -4,8 +4,6 @@ import { useMemo, useState } from 'react';
 import type { JobRow, PlaybookRole } from '@/lib/companion-v2/types';
 import { EditButton, JobChip, NS } from './shared';
 
-const PMU_ROLE = 'Project Management Unit (PMU)';
-
 function jobsOwnedBy(jobs: JobRow[], keys: string[]) {
   return jobs.filter((j) => (j.body.owners ?? []).some((o) => keys.includes(o)));
 }
@@ -28,7 +26,7 @@ function allRoles(roles: PlaybookRole[], jobs: JobRow[]): PlaybookRole[] {
     ...extra.map((o) => ({
       name: o,
       group: 'Named in the checklist',
-      description: 'Named as an owner in the DC checklist. Not described as a role in the playbook.',
+      description: 'Named as an owner of a job; not described as a role in the playbook.',
       example: '',
       see: '',
       owner_keys: [o],
@@ -54,8 +52,6 @@ export default function RolesTab({
   const [q, setQ] = useState('');
   const everyone = useMemo(() => allRoles(roles, jobs), [roles, jobs]);
   const groups = useMemo(() => ['All', ...new Set(everyone.map((r) => r.group))], [everyone]);
-  const pmuOwned = jobs.filter((j) => (j.body.owners ?? []).includes('PMU'));
-  const pmuTracked = jobs.filter((j) => (j.body.tracked_by ?? []).includes('PMU'));
 
   const query = q.trim().toLowerCase();
   const shown = everyone.filter(
@@ -64,31 +60,6 @@ export default function RolesTab({
 
   return (
     <div>
-      <div className="mb-4 rounded-[10px] border border-pb-line bg-pb-accent-soft px-5 py-[18px]">
-        <h2 className="mb-1.5 font-serif text-xl font-bold text-pb-ink">PMU tracks every job</h2>
-        <p className="max-w-[75ch]">
-          PMU is responsible for tracking all the jobs. It owns the jobs where the DC checklist names PxD, PMU or the Nodal
-          Officer’s team as the owner. The Nodal Officer is a separate role, so jobs the Nodal Officer owns are tracked by
-          PMU, not owned.
-        </p>
-        <div className="my-2.5 flex flex-wrap gap-[22px] text-[13.5px] text-pb-muted">
-          <span>
-            <b className="block font-serif text-2xl leading-tight text-pb-ink">{pmuOwned.length}</b>jobs PMU owns
-          </span>
-          <span>
-            <b className="block font-serif text-2xl leading-tight text-pb-ink">{pmuTracked.length}</b>jobs PMU tracks
-          </span>
-        </div>
-        <details className="border-t border-pb-line pt-2">
-          <summary className="cursor-pointer text-[13px] font-medium">Show the jobs PMU owns</summary>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {pmuOwned.map((j) => (
-              <JobChip key={j.job_code} job={j} onOpen={onOpenJob} />
-            ))}
-          </div>
-        </details>
-      </div>
-
       <div className="mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-2.5">
         <input
           type="search"
@@ -125,9 +96,7 @@ export default function RolesTab({
             return (
               <article
                 key={r.name}
-                className={`flex flex-col gap-2 rounded-[10px] border bg-pb-surface px-[18px] py-4 ${
-                  r.name === PMU_ROLE ? 'border-pb-accent' : 'border-pb-line'
-                }`}
+                className="flex flex-col gap-2 rounded-[10px] border border-pb-line bg-pb-surface px-[18px] py-4"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="text-[11.5px] uppercase tracking-[0.04em] text-pb-muted">{r.group}</div>
