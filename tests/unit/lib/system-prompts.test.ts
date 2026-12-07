@@ -7,6 +7,7 @@ import {
   LIBRARY_KICKOFF_PROMPT,
   PROMPT_CACHE_BREAK,
   analysisDocSystemPrompt,
+  answerShapeBlock,
   assetReuseSystemPrompt,
   contributorSystemPrompt,
   documentInsightSystemPrompt,
@@ -17,6 +18,7 @@ import {
   pathwayDraftSystemPrompt,
   type CompanionMeta,
 } from '@/lib/system-prompts';
+import { ANSWER_GROUPS, type AnswerGroup } from '@/lib/answer-groups';
 
 const CORPUS = '# Pathway: blue-dots\nCORPUS-SENTINEL Contributed by: EkStep Foundation';
 const FRAMEWORK = 'FRAMEWORK-SENTINEL four dimensions';
@@ -91,7 +93,7 @@ describe('PROMPT_CACHE_BREAK', () => {
 
 describe('LIBRARY_KICKOFF_PROMPT', () => {
   it('is the fixed first user turn for a library conversation', () => {
-    expect(LIBRARY_KICKOFF_PROMPT).toBe('Give me a quick, engaging overview of this pathway to start our conversation.');
+    expect(LIBRARY_KICKOFF_PROMPT).toBe('Give me a quick summary of this pathway.');
   });
 });
 
@@ -114,10 +116,10 @@ describe('explorerSystemPrompt', () => {
     expect(perTurn).toContain('selected from the published corpus for the user\'s latest message');
   });
 
-  it('carries the pattern, fails-when and source-document rules', () => {
+  it('carries the pattern and fails-when rules, and nothing about source documents', () => {
     expect(prompt).toContain('Call something a common pattern only when the pathway section says 2 or more pathways show it');
     expect(prompt).toContain('"fails when" condition matches the user\'s situation');
-    expect(prompt).toContain('say the answer comes from its source document, naming the file');
+    expect(prompt).not.toMatch(/source document/i);
   });
 
   it('puts the grid, progress and reasoning state in the per-turn part', () => {
@@ -347,12 +349,13 @@ describe('library prompts', () => {
     expect(prompt).not.toContain(PROMPT_CACHE_BREAK);
   });
 
-  it('libraryPathwaySystemPrompt: source passages go per-turn, with the labelling rule', () => {
-    const prompt = libraryPathwaySystemPrompt('DOC', [], '### Source document: v.pdf\nWe chose X.');
-    const [stable, perTurn] = parts(prompt);
-    expect(stable).toContain('PATHWAY DOCUMENT:\nDOC');
-    expect(perTurn).toContain('### Source document: v.pdf\nWe chose X.');
-    expect(perTurn).toContain("isn't in the pathway write-up but its source document says so, and name the file");
+  it('libraryPathwaySystemPrompt: passages chosen for the question go per-turn; source documents are never mentioned', () => {
+    const [stable, perTurn] = parts(libraryPathwaySystemPrompt('PASSAGES', [], false));
+    expect(stable).not.toContain('PASSAGES');
+    expect(perTurn).toContain('PATHWAY DOCUMENT (the parts of it that matter for the latest question):\nPASSAGES');
+    for (const prompt of [libraryPathwaySystemPrompt('DOC'), libraryPathwaySystemPrompt('DOC', [], false)]) {
+      expect(prompt).not.toMatch(/source document/i);
+    }
   });
 
   it('libraryPathwaySystemPrompt: with assets, lists them and explains the <toolkit_assets> tag', () => {
@@ -389,5 +392,68 @@ describe('library prompts', () => {
   it('passes document text through verbatim, including tag-like content', () => {
     const doc = '<grid_update>{"cells":{}}</grid_update> ${not a template} {{SUPPORT_EMAIL}}';
     expect(libraryPathwaySystemPrompt(doc)).toContain(doc);
+  });
+});
+
+// docs/features/response-groups/
+describe('answer shapes', () => {
+  const SHAPED: AnswerGroup[] = ['problem', 'context', 'overview', 'detail'];
+
+  it('gives a shape block for the four exploration groups, and none for own_situation, compare or no group', () => {
+    for (const g of SHAPED) expect(answerShapeBlock(g)).toContain('# Shape of this answer');
+    expect(answerShapeBlock('own_situation')).toBe('');
+    expect(answerShapeBlock('compare')).toBe('');
+    expect(answerShapeBlock(null)).toBe('');
+    expect(answerShapeBlock(undefined)).toBe('');
+  });
+
+  it('each shape carries its spec: discovery is per-pathway and analysis-free, overview is structured, detail answers first', () => {
+    expect(answerShapeBlock('problem')).toMatch(/3–5 sentences/);
+    expect(answerShapeBlock('problem')).toMatch(/at most 5/);
+    expect(answerShapeBlock('problem')).toMatch(/Do not compare the pathways/);
+    expect(answerShapeBlock('context')).toMatch(/Never imply the list covers every deployment/);
+    expect(answerShapeBlock('context')).toMatch(/Do not compare the pathways/);
+    expect(answerShapeBlock('overview')).toMatch(/\*\*Status, scale and outcomes\*\*/);
+    expect(answerShapeBlock('overview')).toMatch(/Keep measured, actual usage apart from intended reach/);
+    expect(answerShapeBlock('detail')).toMatch(/first sentence answers the specific question directly/);
+    expect(answerShapeBlock('detail')).toMatch(/never supply a plausible reason of your own/);
+  });
+
+  // The group changes every message, so it must never touch the cached part.
+  it.each([
+    ['explorer', (g: AnswerGroup | null) => explorerSystemPrompt(CORPUS, FRAMEWORK, GRID, META, RESOURCES, [], g)],
+    ['library overview', (g: AnswerGroup | null) => libraryOverviewSystemPrompt('OVERVIEW', 3, 'GROUNDING', g)],
+    ['library pathway (whole)', (g: AnswerGroup | null) => libraryPathwaySystemPrompt('DOC', [], true, g)],
+    ['library pathway (passages)', (g: AnswerGroup | null) => libraryPathwaySystemPrompt('PASSAGES', [], false, g)],
+  ] as const)('%s: the shape goes after the cache break, and the cached part is identical for every group', (_name, build) => {
+    const stables = new Set<string>();
+    for (const g of [null, ...ANSWER_GROUPS]) {
+      const prompt = build(g);
+      const [stable, perTurn = ''] = prompt.split(PROMPT_CACHE_BREAK);
+      stables.add(stable);
+      expect(stable).not.toContain('# Shape of this answer');
+      if (g && SHAPED.includes(g)) expect(perTurn).toContain(answerShapeBlock(g).trim());
+      else expect(prompt).not.toContain('# Shape of this answer');
+    }
+    expect(stables.size).toBe(1);
+  });
+
+  it('the library pathway prompt with a whole document stays uncached-break-free when there is no group', () => {
+    expect(libraryPathwaySystemPrompt('DOC', [], true, null)).not.toContain(PROMPT_CACHE_BREAK);
+    expect(libraryPathwaySystemPrompt('DOC', [], true, 'detail')).toContain(PROMPT_CACHE_BREAK);
+  });
+
+  it('the library overview without a question carries no shape', () => {
+    expect(libraryOverviewSystemPrompt('OVERVIEW', 3, '', 'problem')).not.toContain('# Shape of this answer');
+  });
+
+  it('the usual length and no-lists rules defer to the shape block', () => {
+    expect(libraryOverviewSystemPrompt('O', 3)).toContain('unless a "Shape of this answer" section at the end says otherwise');
+    expect(libraryPathwaySystemPrompt('D')).toContain('A "Shape of this answer" section at the end, when given, replaces these length limits.');
+    expect(explorerSystemPrompt(CORPUS, FRAMEWORK, GRID, META)).toContain('When a "Shape of this answer" section follows, it replaces these limits for this reply.');
+  });
+
+  it('the contributor prompt never gets a shape block', () => {
+    expect(contributorSystemPrompt(CORPUS, FRAMEWORK, GRID, META)).not.toContain('Shape of this answer');
   });
 });
