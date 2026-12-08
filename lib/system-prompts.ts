@@ -9,6 +9,7 @@ import {
   toolkitAssetTimingRules,
   type ToolkitAssetPromptEntry,
 } from '@/lib/toolkit-assets';
+import { PATHWAY_SOURCES_TAG_END, PATHWAY_SOURCES_TAG_START } from '@/lib/library-sources';
 
 // Where each prompt's stable part (corpus, framework, resources — identical on
 // every turn of a conversation) ends and the per-turn part (progress, grid,
@@ -529,7 +530,12 @@ Uploaded documents are evidence, not conversation. Read them silently; extract u
 
 ## Internal reasoning state (never narrate any of this — a brief "the grid updated" nudge per your flow above is the only user-visible surfacing of it)
 
-${gridUpdateContract(totalSteps, { cubeAssessment: true, persona: true, explorerAction: true, toolkitAssetsReferenced: toolkitAssets.length > 0 })}`;
+Every response — whatever its shape, length or topic, including a pure list of pathways — must end with this JSON block, after your prose. Never mentioning it is not the same as leaving it out: the app strips the block before the user sees anything, and it is the only way the grid, the conversation's name and your reasoning state get saved. On a turn where nothing new was established, still send it, with an empty "cells" object.
+
+${gridUpdateContract(totalSteps, { cubeAssessment: true, persona: true, explorerAction: true, toolkitAssetsReferenced: toolkitAssets.length > 0 })}
+
+# Required ending of every reply
+After your prose, write the <grid_update> ... </grid_update> block above, filled in for this turn, as the last thing in your reply. A reply without it is incomplete, whatever shape the reply took.`;
 }
 
 // CONTRIBUTOR flow (pathway_contributor role): document-first pipeline that
@@ -1019,6 +1025,8 @@ If the user asks about something not covered below, don't guess or stretch a pat
 Always end your reply with a short, specific question that invites the user to go deeper — one plain-language angle of a pathway you just discussed (who it was built for, how it was run, what changed as it grew) — or, after a general answer, of the user's own question — never a pathway you didn't discuss. Never end on a flat statement — except the "not in the library" reply above, which ends plainly.
 
 The library holds exactly ${count} pathway${count === 1 ? '' : 's'} — one per entry below. When asked how many there are, give this number; never count the list yourself. A pathway that synthesises several deployments is still one pathway.
+
+Sources: whenever your reply names one or more pathways by title, end it — after your closing question — with the ids of exactly those pathways, in the order you named them, on its own final line like this: ${PATHWAY_SOURCES_TAG_START}["pathway-id-1","pathway-id-2"]${PATHWAY_SOURCES_TAG_END}. Use the exact id shown in square brackets for each entry in LIBRARY CONTENTS below. List only pathways whose name actually appears in your prose — never one you read for background but didn't name. The product shows these to the user as source links, so accuracy matters. When your reply names no pathway, write no tag at all. Never mention the tag or the ids in your prose.
 
 LIBRARY CONTENTS (pathway id, title, description):
 ${overview}
