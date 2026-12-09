@@ -71,6 +71,9 @@ function firstRateLimitArgs() {
   return call?.[1] as { p_key: string; p_per_min: number; p_per_day: number } | undefined;
 }
 
+// A minimal valid <grid_update> block, as a companion reply ends with.
+const GRID_BLOCK = '<grid_update>{"cells":{},"meta":{"name":"Farmer advisory"},"pathwaysReferenced":["mahavistaar"]}</grid_update>';
+
 function streamArgs(n = 0) {
   return anthropic.stream.mock.calls[n][0] as {
     model: string;
@@ -657,16 +660,21 @@ describe('POST /api/chat — signed-in modes: happy paths', () => {
     ['companion', 'contributor', ['pathway_contributor'], 12288, true, 'contribute'],
     ['extract-insights', undefined, ['adopter'], 1536, false, 'analyse'],
     ['extract-insights', 'contributor', ['pathway_contributor'], 1536, false, 'contribute'],
-    ['pathway-draft', undefined, ['pathway_contributor'], 50000, false, 'contribute'],
+    ['pathway-draft', undefined, ['pathway_contributor'], 96000, false, 'contribute'],
     ['analysis-doc', undefined, ['adopter'], 6144, false, 'analyse'],
     ['executive-summary', undefined, ['adopter'], 6144, false, 'analyse'],
   ])('%s (flow %s) streams Claude text back', async (mode, flow, roles, maxTokens, cached, area) => {
     signIn(USER, roles as string[]);
+    // A companion reply that already ends with its block needs no follow-up
+    // call (see the missing-block tests below).
+    const block = mode === 'companion' ? GRID_BLOCK : '';
+    anthropic.stream.mockImplementation(() => fakeStream(['Hello', ' there', block]));
     const res = await post({ mode, flow, messages: [userMsg()], grid: EMPTY_GRID, meta: {}, designId: 'd1' });
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/plain');
     // Only a finished pathway draft carries the completion marker.
-    expect(await res.text()).toBe(mode === 'pathway-draft' ? `Hello there\n${PATHWAY_DRAFT_COMPLETE_MARKER}` : 'Hello there');
+    expect(await res.text()).toBe(mode === 'pathway-draft' ? `Hello there\n${PATHWAY_DRAFT_COMPLETE_MARKER}` : `Hello there${block}`);
+    expect(anthropic.create).not.toHaveBeenCalled();
 
     const args = streamArgs();
     expect(args.model).toBe('claude-sonnet-5-5');
@@ -771,13 +779,71 @@ describe('POST /api/chat — signed-in modes: happy paths', () => {
       expect(text).not.toContain(PATHWAY_DRAFT_COMPLETE_MARKER);
       await vi.waitFor(() => expect(admin.ops('sys_errors', 'insert')).toHaveLength(1));
       const row = admin.ops('sys_errors', 'insert')[0].payload as { message: string; context: Record<string, unknown> };
-      expect(row.message).toContain(`pathway-draft ended without finishing (stop_reason: ${stopReason ?? 'none'}, max_tokens: 50000)`);
+      expect(row.message).toContain(`pathway-draft ended without finishing (stop_reason: ${stopReason ?? 'none'}, max_tokens: 96000)`);
       expect(row.context).toMatchObject({ mode: 'pathway-draft', design_id: 'd1', kind: 'unexpected' });
       // The tokens were still spent.
       await vi.waitFor(() => expect(admin.ops('ai_usage', 'insert')).toHaveLength(1));
       expect(admin.ops('ai_usage', 'insert')[0].payload).toMatchObject({ mode: 'pathway-draft', ok: true });
     }
   );
+
+  describe('a companion reply that ends without its <grid_update> block', () => {
+    it.each([undefined, 'contributor'])('(flow %s) asks for the block once and appends it to the stream', async (flow) => {
+      signIn(USER, [flow === 'contributor' ? 'pathway_contributor' : 'adopter']);
+      anthropic.create.mockResolvedValue(fakeTextMessage(`Sure.\n${GRID_BLOCK}\nDone.`));
+      const res = await post({ mode: 'companion', flow, messages: [userMsg('Which pathways help farmers?')], designId: 'd1' });
+      // Only the block is appended, never the follow-up's other text.
+      expect(await res.text()).toBe(`Hello there\n\n${GRID_BLOCK}`);
+
+      expect(anthropic.create).toHaveBeenCalledTimes(1);
+      const args = anthropic.create.mock.calls[0][0] as {
+        model: string;
+        system: unknown;
+        messages: { role: string; content: unknown }[];
+      };
+      expect(args.model).toBe('claude-sonnet-5-5');
+      // Same system prompt as the reply, so it reads from the prompt cache.
+      expect(args.system).toEqual(streamArgs().system);
+      expect(args.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
+      expect(args.messages[1].content).toBe('Hello there');
+      expect(String(args.messages[2].content)).toContain('<grid_update>');
+
+      // adoption_queries is tagged from the appended block.
+      await vi.waitFor(() => expect(session.ops('adoption_queries', 'insert')).toHaveLength(1));
+      expect(session.ops('adoption_queries', 'insert')[0].payload).toMatchObject({ pathway_slugs: ['mahavistaar'] });
+      // Both calls' tokens are recorded.
+      await vi.waitFor(() => expect(admin.ops('ai_usage', 'insert')).toHaveLength(2));
+    });
+
+    it.each([
+      ['no block', 'Nothing to add.'],
+      ['a block that does not parse', '<grid_update>{not json</grid_update>'],
+    ])('appends nothing when the follow-up returns %s', async (_label, reply) => {
+      anthropic.create.mockResolvedValue(fakeTextMessage(reply));
+      const res = await post({ mode: 'companion', messages: [userMsg()] });
+      expect(await res.text()).toBe('Hello there');
+      expect(anthropic.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('still ends the reply normally, and records the error, when the follow-up call fails', async () => {
+      anthropic.create.mockRejectedValue(new Error('overloaded_error'));
+      const res = await post({ mode: 'companion', messages: [userMsg()], designId: 'd1' });
+      expect(await res.text()).toBe('Hello there');
+      await vi.waitFor(() => expect(admin.ops('sys_errors', 'insert')).toHaveLength(1));
+      expect(admin.ops('sys_errors', 'insert')[0].payload).toMatchObject({
+        context: expect.objectContaining({ mode: 'companion', design_id: 'd1', kind: 'unexpected' }),
+      });
+    });
+
+    it('makes no follow-up call for a reply cut off at max_tokens, or for a mode other than companion', async () => {
+      anthropic.stream.mockImplementation(() => fakeStream(['Hello', ' there'], { stopReason: 'max_tokens' }));
+      await (await post({ mode: 'companion', messages: [userMsg()] })).text();
+      anthropic.stream.mockImplementation(() => fakeStream(['Hello', ' there']));
+      await (await post({ mode: 'analysis-doc', messages: [userMsg()] })).text();
+      await flushAsync();
+      expect(anthropic.create).not.toHaveBeenCalled();
+    });
+  });
 
   it('never adds the completion marker outside pathway-draft, even when another mode hits max_tokens', async () => {
     anthropic.stream.mockImplementation(() => fakeStream(['Hello', ' there'], { stopReason: 'max_tokens' }));

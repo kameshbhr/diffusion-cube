@@ -9,6 +9,7 @@ import {
   DISCOVERY_EXTRA_PATHWAYS,
   DISCOVERY_FULL_PATHWAYS,
   DISCOVERY_LESSONS_PER_PATHWAY,
+  SEARCH_QUERY_CHARS,
   TOKEN_BUDGETS,
 } from '@/lib/retrieval-budgets';
 import {
@@ -175,7 +176,7 @@ function classifyTool(slugs: string[]): Anthropic.Tool {
           type: 'string',
           enum: [...ANSWER_GROUPS],
           description:
-            "The kind of answer the latest message asks for. problem = the user names a problem or goal and wants to know how others have addressed it, or whether any implementation exists ('I want to reduce LLM cost', 'I want to implement agri advisory for farmers — is there any implementation?'); context = the user draws a boundary — a sector, place, population, technology, or a mix — and asks what exists inside it ('have any voice-based AI implementations been deployed for smallholder farmers?'); overview = a general introduction to one named pathway ('give me an overview of X', 'tell me about X', 'what is X'); detail = one particular aspect of a named pathway, or of the pathway the conversation is already about, in depth ('how was the voice interaction system designed and implemented?'); own_situation = the user describes their own project and wants it checked, assessed or advised on; compare = the user explicitly asks to compare pathways, or what is common, what patterns or lessons recur across them. A user who mentions their own plans but asks what others did or whether implementations exist is problem or context, not own_situation.",
+            "The kind of answer the latest message asks for. problem = the user names a problem or goal of their own and wants to know how others have addressed it, or whether any implementation exists ('I want to reduce LLM cost', 'I want to implement agri advisory for farmers — is there any implementation?'); context = the user draws a boundary — a sector, place, population, technology, or a mix — and asks what exists inside it ('have any voice-based AI implementations been deployed for smallholder farmers?'); overview = a general introduction to one named pathway ('give me an overview of X', 'tell me about X', 'what is X'); detail = one particular aspect of a named pathway, or of the pathway the conversation is already about, in depth ('how was the voice interaction system designed and implemented?', 'what problem did X address?', 'why was X built?', 'what was X for?'); own_situation = the user describes their own project and wants it checked, assessed or advised on; compare = the user explicitly asks to compare pathways, or what is common, what patterns or lessons recur across them. A user who mentions their own plans but asks what others did or whether implementations exist is problem or context, not own_situation. A question about the problem a named pathway addressed (what it solved, why it was built, what it was for) is detail, not problem or overview — problem is only for the user's own problem.",
         },
         context: {
           type: 'object',
@@ -198,7 +199,7 @@ function classifyTool(slugs: string[]): Anthropic.Tool {
           type: 'string',
           enum: ['overview', 'detail'],
           description:
-            "overview = a general introduction to a whole pathway ('tell me about X', 'give me details about X', 'what is X'); detail = one particular aspect, or anything else.",
+            "overview = a general introduction to a whole pathway ('tell me about X', 'give me details about X', 'what is X'); detail = one particular aspect ('what problem did X address?', 'why was X built?'), or anything else.",
         },
         dimension: { type: ['string', 'null'], enum: [...DIMENSIONS.map((d) => d.code), null] },
         stage: { type: ['string', 'null'], enum: [...STAGES, null] },
@@ -354,10 +355,16 @@ export async function classifyQuery(opts: {
 
 // ── 2. Search ─────────────────────────────────────────────────────────────
 
+// What a search actually sends: the start of the search text, within
+// SEARCH_QUERY_CHARS (see lib/retrieval-budgets.ts).
+export function boundedSearchText(searchText: string): string {
+  return searchText.length > SEARCH_QUERY_CHARS ? searchText.slice(0, SEARCH_QUERY_CHARS) : searchText;
+}
+
 async function queryVector(searchText: string): Promise<string | null> {
   if (!searchText) return null;
   try {
-    const [v] = await embedTexts([searchText]);
+    const [v] = await embedTexts([boundedSearchText(searchText)]);
     return v ? toPgVector(v) : null;
   } catch {
     // embedTexts logged it; search by keywords alone.
@@ -384,7 +391,7 @@ export async function hybridSearch(opts: {
   const vector = opts.vector !== undefined ? opts.vector : await queryVector(opts.searchText);
   const { data, error } = await createAdminClient().rpc('match_pathway_units', {
     query_embedding: vector,
-    query_text: opts.searchText || null,
+    query_text: boundedSearchText(opts.searchText) || null,
     filter_slugs: opts.slugs?.length ? opts.slugs : null,
     filter_dimension: opts.dimension ?? null,
     filter_stage: opts.stage ?? null,
